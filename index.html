@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Expenses">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Expenses</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#17191c;--mute:#667;--acc:#0a7a5a}
+@media(prefers-color-scheme:dark){:root{--bg:#111315;--card:#1c1f23;--fg:#eee;--mute:#9aa;--acc:#2bb58a}}
+*{box-sizing:border-box}
+body{margin:0;font:16px -apple-system,sans-serif;background:var(--bg);color:var(--fg);padding:env(safe-area-inset-top) 12px 40px}
+section{background:var(--card);border-radius:14px;padding:14px;margin-top:12px}
+h1{font-size:22px;margin:16px 0 0}h2{font-size:16px;margin:0 0 10px}
+input,select,textarea,button{font:inherit;font-size:16px;color:inherit;background:var(--bg);border:1px solid #8886;border-radius:10px;padding:10px;width:100%;min-width:0}
+button{background:var(--acc);color:#fff;border:0;font-weight:600}
+button.alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+label{font-size:12px;color:var(--mute)}.wide{grid-column:1/-1}
+.row{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid #8883}
+.row small{display:block;color:var(--mute)}
+.row button{width:auto;padding:4px 8px;font-size:13px}
+.mute{color:var(--mute);font-size:13px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Expenses</h1>
+<section>
+<h2>Say it</h2>
+<textarea id="say" rows="2" placeholder="Tap here, then the keyboard mic: spent 45 dollars on petrol yesterday, business"></textarea>
+<div class="grid"><button id="parse">Preview</button><button id="manual" class="alt">Type manually</button></div>
+</section>
+<section id="form" hidden>
+<h2 id="formTitle">Check and save</h2>
+<div class="grid">
+<div><label>Amount ($)</label><input id="amount" inputmode="decimal"></div>
+<div><label>Date</label><input id="date" type="date"></div>
+<div><label>Category</label><select id="category"></select></div>
+<div><label>Type</label><select id="type"><option>Personal</option><option>Business</option></select></div>
+<div class="wide"><label>Note</label><input id="note"></div>
+<button id="save">Save</button><button id="cancel" class="alt">Cancel</button>
+</div>
+</section>
+<section>
+<h2>Month</h2>
+<input id="month" type="month">
+<div id="totals"></div>
+<div id="list"></div>
+</section>
+<section>
+<h2>Backup</h2>
+<div class="grid"><button id="export">Export CSV</button><button id="import" class="alt">Import CSV</button></div>
+<input id="file" type="file" accept=".csv,text/csv" hidden>
+<p class="mute">Data is stored only on this phone. Export a backup regularly.</p>
+</section>
+<script src="parse.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const KEY='expenses.v1';
+let items=[],editing=null;
+try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){alert('Could not read saved data')}
+function persist(next){try{localStorage.setItem(KEY,JSON.stringify(next));items=next;return true}catch(e){alert('Could not save. Check Private Browsing or storage space.');return false}}
+CATEGORIES.forEach(c=>$('category').add(new Option(c)));
+$('month').value=iso(new Date()).slice(0,7);
+function openForm(e,id){editing=id||null;$('formTitle').textContent=id?'Edit expense':'Check and save';
+for(const k of ['amount','date','category','type','note'])$(k).value=e[k]??'';
+$('form').hidden=false;$('form').scrollIntoView({behavior:'smooth'})}
+$('parse').onclick=()=>{const t=$('say').value.trim();if(t)openForm(parseExpense(t,new Date()))};
+$('manual').onclick=()=>openForm({date:iso(new Date()),category:'Other',type:'Personal'});
+$('cancel').onclick=()=>{$('form').hidden=true;editing=null};
+$('save').onclick=()=>{const amount=Number($('amount').value.replace(/[$,\s]/g,''));
+if(!(amount>0))return alert('Enter an amount');if(!$('date').value)return alert('Pick a date');
+const e={id:editing||newId(),amount:Math.round(amount*100)/100,date:$('date').value,category:$('category').value,type:$('type').value,note:$('note').value.trim()};
+if(!persist(editing?items.map(x=>x.id===editing?e:x):[...items,e]))return;
+$('month').value=e.date.slice(0,7);$('form').hidden=true;$('say').value='';editing=null;render()};
+function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
+function line(a,b){const r=el('div',null,'row');r.append(el('span',a),el('strong',b));return r}
+const money=n=>'$'+n.toFixed(2);
+function render(){const m=items.filter(x=>x.date.startsWith($('month').value)).sort((a,b)=>b.date.localeCompare(a.date));
+const sum=a=>a.reduce((s,x)=>s+x.amount,0);const t=$('totals');t.replaceChildren(line('Total',money(sum(m))));
+for(const k of ['Personal','Business'])t.append(line(k,money(sum(m.filter(x=>x.type===k)))));
+for(const c of CATEGORIES){const a=m.filter(x=>x.category===c);if(a.length)t.append(line('· '+c,money(sum(a))))}
+const l=$('list');l.replaceChildren(el('h2','Entries'));if(!m.length)l.append(el('p','Nothing yet.','mute'));
+for(const e of m){const r=el('div',null,'row'),left=el('div'),right=el('div');
+left.append(el('div',e.note||e.category),el('small',`${e.date} · ${e.category} · ${e.type}`));
+const ed=el('button','Edit','alt'),del=el('button','Delete','alt');
+ed.onclick=()=>openForm(e,e.id);del.onclick=()=>{if(confirm('Delete this expense?')&&persist(items.filter(x=>x.id!==e.id)))render()};
+right.append(el('strong',money(e.amount)+' '),ed,' ',del);right.style.textAlign='right';r.append(left,right);l.append(r)}}
+$('month').onchange=render;
+$('export').onclick=async()=>{if(!items.length)return alert('Nothing to export');
+const name=`expenses-${iso(new Date())}.csv`,file=new File([toCSV(items)],name,{type:'text/csv'});
+if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
+const a=el('a');a.href=URL.createObjectURL(file);a.download=name;a.click()};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;
+const found=fromCSV(await f.text()),map=new Map(items.map(x=>[x.id,x]));found.forEach(x=>map.set(x.id,x));
+if(persist([...map.values()])){render();alert(`Imported ${found.length} rows`)}$('file').value=''};
+render();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
